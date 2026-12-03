@@ -1,4 +1,4 @@
-import { Container } from "../Container";
+import { CONTAINER, Container } from "../Container";
 import { Injectable } from "../Injectable";
 import { PartialContainer } from "../PartialContainer";
 import type { InjectableFunction } from "../types";
@@ -92,6 +92,41 @@ describe("PartialContainer", () => {
       test("the Service is resolved with the dependency from the PartialContainer", () => {
         expect(combinedContainer.get("TestService")).toEqual(injectable(dependencyInjectableFromPartial()));
       });
+    });
+  });
+
+  describe("when a service depends on CONTAINER", () => {
+    test("a provider can lazily resolve a service from the same partial", () => {
+      const createLauncher = jest.fn(() => ({ open: () => {} }));
+      const partial = container
+        .provides("launcher", createLauncher)
+        .provides("getLauncher", [CONTAINER], (scope: Container<{ launcher: ReturnType<typeof createLauncher> }>) => {
+          return () => scope.get("launcher");
+        });
+      const assembled = Container.provides(partial);
+      const getLauncher = assembled.get("getLauncher");
+
+      expect(createLauncher).not.toHaveBeenCalled();
+      expect(getLauncher()).toBe(assembled.get("launcher"));
+    });
+
+    test("a nested partial factory receives the child that first resolves it", () => {
+      const partial = container
+        .provides("scope", [CONTAINER], (scope: Container) => scope)
+        .provides("nestedScope", ["scope"], (scope: Container) => scope);
+      const assembled = Container.provides(partial);
+      const child = assembled.providesValue("childOnly", true);
+
+      expect(child.get("nestedScope")).toBe(child);
+      expect(assembled.get("scope")).toBe(child);
+    });
+
+    test("invoking a standalone factory uses the parent supplied to getFactories", () => {
+      const partial = container.provides("scope", [CONTAINER], (scope: Container) => scope);
+      const parent = Container.providesValue("value", 1);
+      const { scope } = partial.getFactories(parent);
+
+      expect(scope()).toBe(parent);
     });
   });
 

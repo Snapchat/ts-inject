@@ -1,7 +1,7 @@
 import { chainedForEach, chainedKeys, entries } from "./entries";
 import type { Memoized } from "./memoize";
 import { memoize } from "./memoize";
-import { Container } from "./Container";
+import { CONTAINER, Container } from "./Container";
 import type {
   AddService,
   AddServices,
@@ -533,17 +533,17 @@ export class PartialContainer<Services = {}, Dependencies = {}> {
     // inherited setters.
     const factories = Object.create(null) as PartialContainerFactories<Services>;
     chainedForEach<InjectableFunction<any, readonly TokenType[], TokenType, any>>(this.injectables, (token, fn) => {
-      (factories as any)[token] = memoize(() =>
-        fn(
-          ...(fn.dependencies.map((t) => {
-            return t === token
-              ? parent.get(t as keyof Dependencies)
-              : factories[t as keyof Services & Dependencies]
-                ? factories[t as keyof Services]()
-                : parent.get(t as keyof Dependencies);
-          }) as any)
-        )
-      );
+      (factories as any)[token] = memoize(function (this: unknown) {
+        const args = fn.dependencies.map((dependency) => {
+          // Container.get supplies the resolving container as the receiver. Standalone factories use the parent.
+          if (dependency === CONTAINER) return this instanceof Container ? this : parent;
+
+          const localFactory = factories[dependency as keyof Services];
+          if (dependency !== token && localFactory) return localFactory.call(this);
+          return parent.get(dependency as keyof Dependencies);
+        });
+        return fn(...args);
+      });
     });
     return factories;
   }
